@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>Handy-Sessions</title>
+<meta name="claude:search" content="Bildschirmzeit-Auswertung für ein Handy-Protokoll aus MacroDroid. Man öffnet eine CSV-Datei und sieht pro Tag oder Woche die Gesamtzeit, ein Balkendiagramm, die meistgenutzten Apps und aufklappbare Sessions mit Grund. Aufgebaut wie Digital Wellbeing oder ein Screen-Time-Tracker.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#111,#f4f4f4);--mute:light-dark(#5c5c5c,#a6a6a6);--line:light-dark(#e2e2e2,#2c2c2c);--red:light-dark(#c8141b,#ff4a50);--soft:light-dark(#f1f1f1,#1c1c1c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+.empty main>:not(.split:first-child,#note,#more,#auto,style){display:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:560px;margin:auto;padding:16px 16px 56px}
+h1{font-size:22px;margin:0}h2{font-size:18px;margin:30px 0 6px}
+button{font:inherit;color:inherit;background:none;border:0;min-height:44px;cursor:pointer;border-radius:22px;padding:8px 16px}
+button.main{background:var(--red);color:light-dark(#fff,#111);font-weight:600}
+button:disabled{opacity:.25;cursor:default}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.mute{color:var(--mute);font-size:14px}
+.split{display:flex;justify-content:space-between;align-items:center;gap:10px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body class="empty"><main>
+<div class="split"><h1>Bildschirmzeit</h1><button class="main" id="open">CSV öffnen</button></div>
+<input type="file" id="csvfile" hidden>
+<p class="mute" id="note" role="status" style="margin:6px 0 14px">Öffne deine CSV-Datei, um loszulegen. Sie bleibt auf deinem Gerät.</p>
+<style>
+#mode{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:24px;padding:3px}
+#mode [aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+#nav{margin:12px 0 0}#nav button{font-size:24px;line-height:1;width:44px;padding:0}
+#total{font-size:clamp(40px,13vw,54px);font-weight:700;line-height:1.05;text-align:center;margin:12px 0 2px;letter-spacing:-.02em}
+#sub{text-align:center;margin:0}
+#chart{display:flex;align-items:flex-end;gap:3px;height:130px;margin-top:20px;border-bottom:1px solid var(--line)}
+#chart>*{flex:1;height:100%;display:flex;align-items:flex-end;padding:0;min-height:0;border-radius:0}
+#chart i{display:block;width:100%;background:var(--red);border-radius:4px 4px 0 0}
+#axis{display:flex;justify-content:space-between;margin-top:4px;font-size:13px;color:var(--mute)}
+#axis.w span{flex:1;text-align:center}
+</style>
+<div id="mode"><button id="mDay" aria-pressed="true">Tag</button><button id="mWeek" aria-pressed="false">Woche</button></div>
+<div class="split" id="nav"><button id="prev" aria-label="Zurück">‹</button><b id="date"></b><button id="next" aria-label="Weiter">›</button></div>
+<p id="total"></p><p class="mute" id="sub"></p>
+<div id="chart"></div><div id="axis"></div>
+<style>
+details{border-bottom:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:60px;padding:8px 0}
+summary::-webkit-details-marker{display:none}
+summary b{font-weight:600;overflow-wrap:anywhere}
+.ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:700}
+.track{height:5px;border-radius:3px;background:var(--soft);margin-top:5px}.track i{display:block;height:5px;border-radius:3px}
+#sess summary{grid-template-columns:52px minmax(0,1fr) auto}
+.in{padding:0 0 12px 52px;font-size:14px}#sess .in{padding:14px;margin-bottom:14px;background:var(--soft);border-radius:16px}
+.strip{height:14px;border-radius:7px;overflow:hidden;padding:0!important;gap:0!important;margin:8px 0 6px}.strip i{display:block;min-width:2px}
+#sess .in .app{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:0 10px;align-items:center;padding:8px 0}
+.app .ico{width:28px;height:28px;border-radius:8px;font-size:13px}.app b{font-size:15px;font-weight:600;overflow-wrap:anywhere}.app small{grid-column:2/4;color:var(--mute);font-size:13px}
+.in div{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+.none{color:var(--mute);font-weight:400!important}
+#more summary,#auto summary{display:flex}
+textarea{width:100%;height:120px;font:16px/1.4 inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px}
+#more button,#auto button{border:1px solid var(--ink);margin:6px 6px 14px 0}
+</style>
+<h2>Apps</h2><div id="apps"></div>
+<div id="sessbox"><h2>Sessions</h2><div id="sess"></div></div>
+<details id="auto" style="margin-top:28px"><summary>Automatisch laden</summary>
+<label class="mute" for="addr">Adresse aus MacroDroid</label>
+<input id="addr" type="url" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="http://localhost:8080/log-..." style="width:100%;min-height:44px;font:inherit;font-size:16px;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:4px 0">
+<button id="addrsave">Speichern und laden</button></details>
+<details id="more" ><summary>CSV lässt sich nicht öffnen?</summary>
+<p class="mute" style="margin:0 0 8px">Öffne die Datei in einem Texteditor, kopiere alles und füge es hier ein.</p>
+<textarea id="paste" aria-label="Protokoll einfügen"></textarea><button id="use">Auswerten</button><button id="copy">Tabelle kopieren</button></details>
+</main>
+<script>
+{
+const SAMPLE='';
+const UNKNOWN='Nicht erfasst';
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const two=n=>String(n).padStart(2,'0');
+const at=t=>new Date(t*1000);
+const clock=t=>two(at(t).getUTCHours())+':'+two(at(t).getUTCMinutes())+':'+two(at(t).getUTCSeconds());
+const dur=s=>s<60?s+' s':s<3600?Math.floor(s/60)+' min':Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min';
+const num=d=>Date.parse(d+'T00:00:00Z')/864e5,iso=n=>new Date(n*864e5).toISOString().slice(0,10);
+const fmt=(d,o)=>new Date(d+'T00:00:00Z').toLocaleDateString('de-DE',{timeZone:'UTC',...o});
+const monday=d=>num(d)-(new Date(d+'T00:00:00Z').getUTCDay()+6)%7;
+const other=n=>n===UNKNOWN||/launcher|one ui|^macrodroid$/i.test(n);
+
+function parse(text){
+  const map=new Map();let bad=0;
+  for(const raw of text.replace(/\u0000/g,'').split(/\r\n|\n|\r|\\n/)){
+    const l=raw.replace(/^[^\d]+/,'').replace(/["\s]+$/,'');
+    if(!l)continue;
+    const m=l.match(/^(\d+)\s*[;,\t]\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*[;,\t]\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*[;,\t]\s*(START|GRUND|APP|ENDE)\s*[;,\t]?(.*)$/i);
+    if(!m){bad++;continue}
+    if(+m[1]===0)continue;
+    const e={t:Date.UTC(m[2],m[3]-1,m[4],m[5],m[6],m[7]||0)/1000,day:m[2]+'-'+two(+m[3])+'-'+two(+m[4]),type:m[8].toUpperCase(),val:m[9].trim()};
+    if(!map.has(m[1]))map.set(m[1],[]);
+    map.get(m[1]).push(e);
+  }
+  const out=[];
+  for(const [id,ev] of map){
+    const first=ev.find(e=>e.type==='START')||ev[0],stop=ev.find(e=>e.type==='ENDE');
+    const end=stop?stop.t:Math.max(...ev.map(e=>e.t)),g=ev.filter(e=>e.type==='GRUND').pop(),segs=[];
+    const add=(name,a,b)=>{if(b<=a)return;const p=segs[segs.length-1];if(p&&p.name===name&&p.b===a)p.b=b;else segs.push({name,a,b})};
+    let cur=first.type==='START'&&first.val||UNKNOWN,from=first.t;
+    for(const e of ev){if(e.type!=='APP'||e.t<from||e.t>end)continue;add(cur,from,e.t);cur=e.val||UNKNOWN;from=e.t}
+    add(cur,from,end);
+    out.push({id,day:first.day,start:first.t,end,open:!stop,reason:g?g.val:'',segs});
+  }
+  return {sessions:out.sort((a,b)=>b.start-a.start),bad};
+}
+const totals=segs=>{const m=new Map();for(const s of segs){const x=m.get(s.name)||{name:s.name,sec:0,parts:[]};x.sec+=s.b-s.a;x.parts.push(s);m.set(s.name,x)}return[...m.values()].sort((a,b)=>b.sec-a.sec)};
+const PAL=['#c8141b','#1f66c1','#8a5a00','#15795c','#8a3fc0','#b84a10','#2b7486','#a92f6c','#6b5f22','#4a54bd'];
+let colors=new Map();
+const color=n=>other(n)?'#707070':colors.get(n);
+const exact=s=>s<60||s>=3600||s%60===0?dur(s):Math.floor(s/60)+' min '+s%60+' s';
+const len=ss=>ss.reduce((a,s)=>a+s.end-s.start,0);
+
+let data={sessions:[]},text='',day='',week=false;
+function bars(v,w){
+  const max=Math.max(...v.map(x=>x.sec),1);
+  $('chart').innerHTML=v.map(x=>{const t=w?'button':'div';return`<${t} ${w?`data-d="${x.d}"`:''} title="${x.l}: ${dur(x.sec)}" aria-label="${x.l}: ${dur(x.sec)}"><i style="height:${x.sec?Math.max(3,x.sec/max*100):0}%"></i></${t}>`}).join('');
+}
+function appRow(a,max){
+  const p=a.parts;
+  return`<details><summary><span class="ico" style="background:${color(a.name)}">${esc([...a.name][0].toUpperCase())}</span><span><b>${esc(a.name)}</b><span class="track" style="display:block"><i style="width:${Math.max(2,a.sec/max*100)}%;background:${color(a.name)}"></i></span></span><span>${dur(a.sec)}</span></summary><div class="in"><div class="mute">${p.length}× geöffnet</div>${p.slice(-30).map(x=>`<div><span>${week?fmt(at(x.a).toISOString().slice(0,10),{weekday:'short'})+' ':''}${clock(x.a)} – ${clock(x.b)}</span><span>${dur(x.b-x.a)}</span></div>`).join('')}${p.length>30?'<div class="mute">Nur die letzten 30</div>':''}</div></details>`;
+}
+function inside(s){
+  const all=totals(s.segs),rest=all.filter(a=>other(a.name)),sec=rest.reduce((x,a)=>x+a.sec,0);
+  const when=p=>p.slice(0,3).map(x=>clock(x.a)+' – '+clock(x.b)).join('<br>')+(p.length>3?`<br>und ${p.length-3} weitere Male`:'');
+  const row=(ico,bg,name,t,sub)=>`<div class="app"><span class="ico" style="background:${bg}">${ico}</span><b>${name}</b><span>${exact(t)}</span><small>${sub}</small></div>`;
+  return`<div class="in"><div class="mute"><span>${clock(s.start)}</span><span>${s.open?'kein Ende gespeichert':clock(s.end)}</span></div>
+<div class="strip" aria-hidden="true">${s.segs.map(g=>`<i style="flex:${g.b-g.a} 1 0;background:${color(g.name)}"></i>`).join('')}</div>
+${all.filter(a=>!other(a.name)).map(a=>row(esc([...a.name][0].toUpperCase()),color(a.name),esc(a.name),a.sec,when(a.parts))).join('')}${sec?row('…','#707070','Sonstiges',sec,rest.map(a=>esc(a.name)).join(', ')):''}</div>`;
+}
+function draw(){
+  const mon=monday(day),ss=data.sessions.filter(s=>week?monday(s.day)===mon:s.day===day),sum=len(ss);
+  const days=data.sessions.map(s=>week?monday(s.day):num(s.day)),here=week?mon:num(day);
+  $('prev').disabled=!days.some(d=>d<here);$('next').disabled=!days.some(d=>d>here);
+  $('mDay').setAttribute('aria-pressed',!week);$('mWeek').setAttribute('aria-pressed',week);
+  $('date').textContent=week?fmt(iso(mon),{day:'numeric',month:'short'})+' – '+fmt(iso(mon+6),{day:'numeric',month:'short'}):fmt(day,{weekday:'long',day:'numeric',month:'long'});
+  $('total').textContent=dur(sum);
+  $('sub').textContent=`${ss.length}× entsperrt, im Schnitt ${dur(ss.length?Math.round(sum/ss.length):0)}`;
+  if(week){
+    bars([...Array(7)].map((_,i)=>({d:iso(mon+i),l:fmt(iso(mon+i),{weekday:'long'}),sec:len(ss.filter(s=>num(s.day)===mon+i))})),true);
+    $('axis').className='w';$('axis').innerHTML=['Mo','Di','Mi','Do','Fr','Sa','So'].map(x=>`<span>${x}</span>`).join('');
+  }else{
+    const h=Array(24).fill(0);
+    for(const s of ss)for(let t=s.start;t<s.end;){const n=Math.min(s.end,(Math.floor(t/3600)+1)*3600);h[at(t).getUTCHours()]+=n-t;t=n}
+    bars(h.map((sec,i)=>({l:i+' Uhr',sec})),false);
+    $('axis').className='';$('axis').innerHTML='<span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span>';
+  }
+  const all=totals(ss.flatMap(s=>s.segs)),apps=all.filter(a=>!other(a.name)),rest=all.filter(a=>other(a.name));
+  $('apps').innerHTML=apps.map(a=>appRow(a,apps[0].sec)).join('')+(rest.length?`<details><summary><span class="ico" style="background:#707070">…</span><b>Sonstiges</b><span>${dur(rest.reduce((x,a)=>x+a.sec,0))}</span></summary><div class="in">${rest.map(a=>`<div><span>${esc(a.name)}</span><span>${dur(a.sec)}</span></div>`).join('')}</div></details>`:'')||'<p class="mute">Keine Daten.</p>';
+  $('sessbox').hidden=week;
+  $('sess').innerHTML=week?'':ss.map(s=>`<details><summary><span class="mute">${clock(s.start).slice(0,5)}</span><b class="${s.reason?'':'none'}">${s.reason?esc(s.reason):'Kein Grund'}</b><span>${dur(s.end-s.start)}</span></summary>${inside(s)}</details>`).join('');
+}
+function load(t,msg){
+  const d=parse(t);
+  if(!d.sessions.length){$('note').textContent=(t.trim()?'Keine Sessions gefunden. Die Datei beginnt so: '+t.trim().slice(0,70):'Die Datei ist leer.');return false}
+  data=d;text=t;day=d.sessions[0].day;document.body.classList.remove('empty');
+  colors=new Map(totals(d.sessions.flatMap(s=>s.segs)).filter(a=>!other(a.name)).map((a,i)=>[a.name,PAL[i%PAL.length]]));
+  $('note').textContent=msg+(d.bad?` ${d.bad} Zeile(n) nicht lesbar.`:'');
+  draw();return true;
+}
+function take(t,msg){if(load(t,msg)){try{localStorage.setItem('handylog',t)}catch{}return true}}
+function step(k){
+  const cur=week?monday(day):num(day),ds=data.sessions.map(s=>s.day).filter(d=>{const x=week?monday(d):num(d);return k<0?x<cur:x>cur});
+  day=k<0?ds[0]:ds[ds.length-1];draw();
+}
+$('open').onclick=()=>$('csvfile').click();
+$('csvfile').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('note').textContent='Lese '+f.name+' …';
+  const r=new FileReader();
+  r.onload=()=>{const b=new Uint8Array(r.result),u=b[0]===255&&b[1]===254?'utf-16le':b[0]===254&&b[1]===255?'utf-16be':'utf-8';
+    if(b[0]===80&&b[1]===75)$('note').textContent='Das ist eine Excel-Datei. Wähle die originale .csv aus.';
+    else take(new TextDecoder(u).decode(b),f.name+' geladen.');
+    e.target.value=''};
+  r.onerror=()=>{$('note').textContent='Die Datei ließ sich nicht lesen. Füge den Text unten ein.';$('more').open=true;e.target.value=''};
+  r.readAsArrayBuffer(f);
+};
+$('use').onclick=()=>{if(take($('paste').value,'Eingefügter Text geladen.'))$('paste').value='';scrollTo(0,0)};
+let addr='';try{addr=localStorage.getItem('handyaddr')||''}catch{}
+$('addr').value=addr;
+async function pull(){
+  if(!addr)return;
+  try{
+    const a=await fetch(addr,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+    if(!a.ok)throw Error('Antwort '+a.status);
+    const t=await a.text();
+    if(!t.trim()){$('note').textContent=text?'Letzter Stand. Neue Daten kommen über dein Makro.':'MacroDroid hat noch keine Daten geliefert.';return}
+    if(t!==text){const d=day,w=week,had=data.sessions.length;take(t,'Automatisch aktualisiert.');if(had&&w){week=w;day=d;draw()}}
+    else $('note').textContent='Automatisch geladen, alles aktuell.';
+  }catch(e){$('note').textContent='MacroDroid nicht erreichbar. '+(text?'Du siehst den letzten Stand.':'Ist LogServer eingeschaltet und die Adresse richtig?')+' ('+e.message+')'}
+}
+$('addrsave').onclick=()=>{
+  const v=$('addr').value.trim();
+  if(v&&!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(v)){$('note').textContent='Die Adresse muss mit http://localhost: beginnen.';scrollTo(0,0);return}
+  addr=v;try{localStorage.setItem('handyaddr',v)}catch{}
+  $('note').textContent=v?'Lade …':'Automatisches Laden ist aus.';scrollTo(0,0);pull();
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+$('mDay').onclick=()=>{week=false;draw()};$('mWeek').onclick=()=>{week=true;draw()};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('chart').onclick=e=>{const b=e.target.closest('[data-d]');if(b&&data.sessions.some(s=>s.day===b.dataset.d)){day=b.dataset.d;week=false;draw()}};
+$('copy').onclick=async()=>{
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"',rows=['Session;Datum;Grund;App;Auf;Zu;Sekunden'];
+  for(const s of data.sessions.slice().reverse())for(const g of s.segs)rows.push([s.id,s.day,q(s.reason),q(g.name),clock(g.a),clock(g.b),g.b-g.a].join(';'));
+  try{await navigator.clipboard.writeText(rows.join('\n'));$('copy').textContent='Kopiert'}catch{$('copy').textContent='Kopieren nicht erlaubt'}
+  setTimeout(()=>$('copy').textContent='Tabelle kopieren',2000);
+};
+let saved='';try{saved=localStorage.getItem('handylog')||''}catch{}
+if((!saved||!load(saved,'Zuletzt geladene Daten.'))&&SAMPLE)load(SAMPLE,'Das sind deine Test-Sessions. Öffne deine CSV für aktuelle Daten.');
+const hot=window.claude?.hot;
+const back=d=>{if(!d)return;if(d.text)load(d.text,'Zuletzt geladene Daten.');$('paste').value=d.paste||'';if(data.sessions.some(s=>s.day===d.day))day=d.day;week=!!d.week;draw()};
+try{hot?.snapshot?.(()=>({text:text===SAMPLE?'':text,paste:$('paste').value,day,week}));if(hot?.ready)hot.ready(back);else back(hot?.data)}catch{}
+pull();
+}
+</script></body></html>
